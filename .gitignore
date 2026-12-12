@@ -1,0 +1,8 @@
+# Per-host overrides and anything secret stay out of git.
+*.local.env
+api-keys
+*.key
+.env
+__pycache__/
+# Claude Code local settings
+.claude/settings.local.json

@@ -1,0 +1,9 @@
+# Rendered by common/caddy/setup.sh into /etc/caddy/Caddyfile. Edit here, not there.
+# One HTTPS site (Let's Encrypt, auto-renewed). Each service adds its routes as a file in
+# /etc/caddy/routes/; anything no route claims gets a 404.
+@DOMAIN@ {
+	import /etc/caddy/routes/*.caddy
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,19 @@
+# Rendered by services/vllm/deploy.sh into /etc/systemd/system/vllm-<name>.service.
+# Edit here, not there.
+[Unit]
+Description=vLLM: @MODEL@ (@NAME@)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=@DATA_DIR@
+
+[Service]
+User=@SVC_USER@
+ExecStart=@VLLM_DIR@/start.sh @NAME@
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=0
+StandardOutput=append:@DATA_DIR@/logs/vllm-@NAME@.log
+StandardError=append:@DATA_DIR@/logs/vllm-@NAME@.log
+
+[Install]
+WantedBy=multi-user.target
