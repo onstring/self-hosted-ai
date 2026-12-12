@@ -31,5 +31,9 @@ load_vllm_config() {
   [[ -n "${EXTRA_ARGS+x}" ]] || EXTRA_ARGS=()
   : "${MODEL:?MODEL missing in models/$name.env}" "${PORT:?PORT missing in models/$name.env}"
   ROUTE="${ROUTE#/}"; ROUTE="${ROUTE%/}"
+  PROXY_SERVICE="vllm-$name-proxy"
+  PROXY_PORT="${PROXY_PORT:-$((PORT + 1000))}"
+  LOG_DIR="${LOG_DIR:-$DATA_DIR/logs/requests/$name}"
+  export PORT PROXY_PORT LOG_DIR KEY_FILE LOG_MAX_BODY LOG_RETENTION_DAYS
   [[ -z "$ROUTE" || "$ROUTE" =~ ^[A-Za-z0-9._-]+$ ]] || die "ROUTE must be one path segment"
 }

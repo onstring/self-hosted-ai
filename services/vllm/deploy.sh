@@ -39,9 +39,10 @@ for unit in /etc/systemd/system/vllm-*.service; do
   [[ -e "$unit" ]] || continue
   other="$(basename "$unit" .service)"; other="${other#vllm-}"
   [[ "$other" == "$NAME" || ! -f "$VLLM_DIR/models/$other.env" ]] && continue
-  ( unset MODEL PORT ROUTE MAX_MODEL_LEN MAX_NUM_SEQS EXTRA_ARGS TESTS
+  ( unset MODEL PORT ROUTE MAX_MODEL_LEN MAX_NUM_SEQS EXTRA_ARGS TESTS PROXY_PORT LOG_DIR
     load_vllm_config "$other"
-    [[ "$PORT" != "$MY_PORT" ]] || die "port $PORT is already used by vllm-$other"
+    [[ "$PORT" != "$MY_PORT" && "$PROXY_PORT" != "$MY_PORT" ]] \
+      || die "port $MY_PORT is already used by vllm-$other"
     [[ "$ROUTE" != "$MY_ROUTE" ]] || die "public path '/${ROUTE:+$ROUTE/}v1' is already used by vllm-$other"
   ) || exit 1
 done
@@ -89,6 +90,35 @@ else
   echo "running, unchanged"
 fi
 
+step "Request log ($PROXY_SERVICE)"
+PROXY_UNIT="/etc/systemd/system/$PROXY_SERVICE.service"
+if [[ "${LOG_REQUESTS:-0}" == 1 ]]; then
+  PROXY_CODE_HASH="$(cat "$VLLM_DIR/logproxy.py" "$VLLM_DIR/logproxy.sh" | sha256sum | cut -c1-12)"
+  export PROXY_CODE_HASH PROXY_PORT PORT
+  render_template "$VLLM_DIR/templates/vllm-proxy.service" > "$tmp"
+  PROXY_RESTART=0
+  if install_if_changed "$tmp" "$PROXY_UNIT"; then sudo systemctl daemon-reload; PROXY_RESTART=1; fi
+  sudo systemctl enable -q "$PROXY_SERVICE"
+  if ! systemctl is-active -q "$PROXY_SERVICE"; then sudo systemctl start "$PROXY_SERVICE"; echo "started"
+  elif ((PROXY_RESTART)); then sudo systemctl restart "$PROXY_SERVICE"; echo "restarted"
+  else echo "running, unchanged"; fi
+  for i in $(seq 30); do
+    curl -sf -m2 "http://127.0.0.1:$PROXY_PORT/__logproxy_health" >/dev/null && break
+    ((i < 30)) || die "$PROXY_SERVICE did not start; see $DATA_DIR/logs/$PROXY_SERVICE.log"
+    sleep 1
+  done
+  echo "logging to $LOG_DIR (kept $LOG_RETENTION_DAYS days); view with: services/vllm/history.sh $NAME -f"
+  UPSTREAM_PORT="$PROXY_PORT"
+else
+  if [[ -e "$PROXY_UNIT" ]]; then
+    sudo systemctl disable -q --now "$PROXY_SERVICE"; sudo rm -f "$PROXY_UNIT"; sudo systemctl daemon-reload
+    echo "removed $PROXY_SERVICE (LOG_REQUESTS is not 1)"
+  else
+    echo "off (LOG_REQUESTS is not 1)"
+  fi
+  UPSTREAM_PORT="$PORT"
+fi
+
 step "HTTPS route"
 # Only /v1/* is public, so vLLM's unauthenticated /metrics, /health and /docs stay private.
 {
@@ -96,7 +126,7 @@ step "HTTPS route"
   echo "handle /${ROUTE:+$ROUTE/}v1/* {"
   [[ -n "$ROUTE" ]] && echo "	uri strip_prefix /$ROUTE"
   cat <<EOF
-	reverse_proxy 127.0.0.1:$PORT {
+	reverse_proxy 127.0.0.1:$UPSTREAM_PORT {
 		flush_interval -1
 		transport http {
 			read_timeout 10m

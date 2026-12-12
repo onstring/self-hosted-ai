@@ -6,6 +6,7 @@ set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/env.sh"
 load_vllm_base
 export KEY_FILE
-export ON_CHANGE='units=$(systemctl list-units --state=active --plain --no-legend "vllm-*.service" | awk "{print \$1}");
+# Log proxies re-read the key file by themselves, so only the model services restart.
+export ON_CHANGE='units=$(systemctl list-units --state=active --plain --no-legend "vllm-*.service" | awk "{print \$1}" | grep -v -- "-proxy.service$");
   if [ -n "$units" ]; then sudo systemctl restart $units && echo "Restarted $units; back in about a minute."; fi'
 exec "$REPO_ROOT/common/keys.sh" "$@"

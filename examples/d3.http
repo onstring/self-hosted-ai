@@ -1,0 +1,60 @@
+# Requests for a deployed Decision 3.0 model. Open in VS Code with the REST Client extension
+# (humao.rest-client) and click "Send Request" above any request.
+#
+# Put your URL and key in a file named .env next to this one (git-ignored, never commit it):
+#   D3_URL=https://<your-domain>
+#   D3_API_KEY=<your key>
+
+@baseUrl = {{$dotenv D3_URL}}
+@key = {{$dotenv D3_API_KEY}}
+
+### Check the key works (200 = yes, 401 = wrong key)
+GET {{baseUrl}}/v1/models
+Authorization: Bearer {{key}}
+
+### Route a support ticket: one request, three kinds of question
+# choice = pick a label; noul = probability of yes; score = position on an ordered scale (0 = first)
+POST {{baseUrl}}/v1/systemone
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "model": "vllm-sr/d3",
+  "state": "Cannot log in to the data portal; reset email never arrives.",
+  "questions": {
+    "team": {
+      "type": "choice",
+      "instructions": "Which team should handle this?",
+      "criteria": {"identity": "Login and accounts", "data": "Datasets", "other": "Anything else"}
+    },
+    "outage": {"type": "noul", "instructions": "Does this suggest a service outage?"},
+    "urgency": {
+      "type": "score",
+      "instructions": "How urgent is this?",
+      "criteria": ["trivial", "low", "medium", "high", "critical"]
+    }
+  }
+}
+
+### Classify a request (state can also be a JSON object)
+POST {{baseUrl}}/v1/systemone
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "model": "vllm-sr/d3",
+  "state": {"request": "Write a Python function that merges two sorted lists."},
+  "questions": {
+    "kind": {
+      "type": "choice",
+      "instructions": "What kind of work is this?",
+      "criteria": {"code": "Writing or fixing code", "math": "Mathematics", "chat": "Anything else"}
+    },
+    "reasoning": {"type": "noul", "instructions": "Does answering this need multi-step reasoning?"},
+    "difficulty": {
+      "type": "score",
+      "instructions": "How hard is this task?",
+      "criteria": ["trivial", "easy", "moderate", "hard", "expert"]
+    }
+  }
+}

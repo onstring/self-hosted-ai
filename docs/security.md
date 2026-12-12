@@ -7,6 +7,13 @@
 - Each service publishes only the paths it needs. For vLLM that is `/v1/*`, so its unauthenticated `/metrics`, `/health` and `/docs` pages stay private. Anything else gets a 404.
 - API keys are 32 random bytes (`openssl rand -hex 32`), stored on the data disk in a file only the service user can read, and never committed.
 
+## Request logs
+
+- With `LOG_REQUESTS=1` (the vLLM default here), every public request is stored in full, including whatever text users send. Treat the log folder as sensitive: it can hold personal information or unpublished data.
+- Log files are readable only by the service user, keys are recorded by label only, and files older than `LOG_RETENTION_DAYS` are deleted automatically.
+- The IP address in each record comes from Caddy, which replaces any `X-Forwarded-For` header a caller sends, so callers can't fake it through the public endpoint.
+- Tell users their requests are recorded, and agree a retention period with whoever is responsible for data governance.
+
 ## Limits
 
 - Anyone who can log in to the VM can see vLLM's keys with `ps`, because vLLM takes them on its command line.

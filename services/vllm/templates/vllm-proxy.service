@@ -1,0 +1,17 @@
+# Rendered by services/vllm/deploy.sh into /etc/systemd/system/vllm-<name>-proxy.service.
+# Edit here, not there. Code version (changes restart the proxy): @PROXY_CODE_HASH@
+[Unit]
+Description=Request log proxy for vllm-@NAME@ (127.0.0.1:@PROXY_PORT@ -> :@PORT@)
+After=network-online.target
+RequiresMountsFor=@DATA_DIR@
+
+[Service]
+User=@SVC_USER@
+ExecStart=@VLLM_DIR@/logproxy.sh @NAME@
+Restart=always
+RestartSec=5
+StandardOutput=append:@DATA_DIR@/logs/vllm-@NAME@-proxy.log
+StandardError=append:@DATA_DIR@/logs/vllm-@NAME@-proxy.log
+
+[Install]
+WantedBy=multi-user.target

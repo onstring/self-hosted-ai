@@ -3,7 +3,9 @@
 Serves models with vLLM, one systemd service per model (`vllm-<name>`), behind HTTPS with API keys.
 
 ```
-client --HTTPS--> Caddy :443 (Let's Encrypt, only /v1/*) --> vLLM 127.0.0.1:<port> (checks the API key)
+client --HTTPS--> Caddy :443 (Let's Encrypt, only /v1/*)
+       --> log proxy 127.0.0.1:<port+1000> (records each request and response)
+       --> vLLM 127.0.0.1:<port> (checks the API key)
 ```
 
 ## Deploy a model
@@ -60,6 +62,36 @@ services/vllm/keys.sh revoke alice       # restarts running models
 
 vLLM reads keys only at startup, so adding or revoking one restarts each running model (about a minute each). To keep the same keys on a new VM, copy the key file across securely before deploying.
 
+## Request history
+
+Every public request and its response is recorded in full, including the text users send, by a small proxy in front of vLLM (`logproxy.py`, service `vllm-<name>-proxy`). Records go to one file per day in `/mnt/vllm/logs/requests/<name>/` (mode 600). Each record has the time, the key's label (never the key), the caller's IP address, the path, the status, the duration, and the request and response bodies.
+
+```bash
+services/vllm/history.sh d3 -f               # follow new requests live (Ctrl-C to stop)
+services/vllm/history.sh d3                  # the last 20 requests today
+services/vllm/history.sh d3 --user user2 --state --days 7
+services/vllm/history.sh d3 --show <id>      # one request and response in full
+services/vllm/history.sh d3 --json | jq .    # raw records
+```
+
+The output looks like this (`-` = no key, `?` = unknown key):
+
+```
+22:29:27  user2      203.0.113.9     200    0.09s  /v1/systemone   team=identity  outage=0.83  [57d9a82441bb]
+22:29:27  ?          198.51.100.7    401    0.00s  /v1/models      Unauthorized  [e8471860a419]
+```
+
+Filter with `--user user2` or `--ip <address>`.
+
+Times are shown in your timezone: set `TZ`, for example `TZ=Australia/Sydney services/vllm/history.sh d3 -f`.
+
+Settings in `config.env`:
+- `LOG_REQUESTS`: 1 to record, or 0 to turn the proxy off
+- `LOG_RETENTION_DAYS`: how many days of files to keep; older ones are deleted automatically (default 30)
+- `LOG_MAX_BODY`: bodies larger than this many bytes are cut short (default 1 MB)
+
+Run `deploy.sh <name>` after changing them. Tell users their requests are recorded, and check your organisation's data policies.
+
 ## Data folder (`/mnt/vllm`)
 
 | Path | Contents |
@@ -68,6 +100,7 @@ vLLM reads keys only at startup, so adding or revoking one restarts each running
 | `hf-cache/` | Downloaded model weights |
 | `vllm-cache/`, `cache/`, `uv-cache/` | Compile and package caches |
 | `logs/vllm-<name>.log` | vLLM log per model |
+| `logs/requests/<name>/` | Request history, one file per day |
 | `api-keys` | API keys |
 
 ## Operations
@@ -92,8 +125,10 @@ On a test VM: `uv pip install -U vllm --torch-backend=auto`, check each model st
 | `deploy.sh` | Install and update one model |
 | `start.sh` | Starts vLLM; run by the systemd service |
 | `keys.sh` | API keys for all models |
+| `logproxy.py`, `logproxy.sh` | Request log proxy; run by the `vllm-<name>-proxy` service |
+| `history.sh`, `history.py` | View the request history |
 | `test.sh`, `tests/` | Smoke tests: `chat` (`/v1/chat/completions`), `decision` (`/v1/systemone`) |
 | `env.sh` | Settings loading |
 | `config.env`, `models/` | Settings |
-| `templates/vllm.service` | systemd unit, filled in by `deploy.sh` |
+| `templates/` | systemd units, filled in by `deploy.sh` |
 | `requirements.lock` | Exact Python packages (vLLM 0.35.0, torch 2.14.0+cu132) |
